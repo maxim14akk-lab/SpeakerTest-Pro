@@ -1,0 +1,291 @@
+<!-- speakertest_js.html — тест динамиков (частотный диапазон) на JavaScript (Web Audio API) -->
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>🔊 SpeakerTest Pro — JavaScript</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #1a1a2e;
+            color: #eee;
+            font-family: 'Segoe UI', Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            background: #16213e;
+            padding: 25px;
+            border-radius: 15px;
+            width: 750px;
+            box-shadow: 0 0 30px rgba(0,0,0,0.5);
+        }
+        h1 { text-align: center; margin-bottom: 15px; color: #4fc3f7; }
+        .control-row {
+            display: flex;
+            align-items: center;
+            margin: 8px 0;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .control-row label { min-width: 80px; }
+        .control-row input[type="range"] { flex: 1; min-width: 150px; }
+        .control-row .value { min-width: 60px; text-align: center; }
+        .button-group {
+            display: flex;
+            gap: 10px;
+            margin: 10px 0;
+            flex-wrap: wrap;
+        }
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            background: #0f3460;
+            color: #fff;
+            cursor: pointer;
+            transition: 0.3s;
+            flex: 1;
+            min-width: 80px;
+        }
+        button:hover { background: #1a5276; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .play-btn { background: #4CAF50; }
+        .play-btn:hover { background: #45a049; }
+        .stop-btn { background: #f44336; }
+        .stop-btn:hover { background: #d32f2f; }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 150px;
+            background: #0a0a1a;
+            border-radius: 8px;
+            margin-top: 10px;
+        }
+        .status {
+            margin-top: 10px;
+            text-align: center;
+            font-size: 14px;
+            color: #aaa;
+        }
+        .info {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #888;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🔊 SpeakerTest Pro</h1>
+
+    <div class="control-row">
+        <label>Частота (Гц):</label>
+        <input type="range" id="freqSlider" min="20" max="20000" value="440" step="1">
+        <span class="value" id="freqValue">440</span>
+    </div>
+    <div class="control-row">
+        <label>Громкость:</label>
+        <input type="range" id="volSlider" min="0" max="100" value="50">
+        <span class="value" id="volValue">50%</span>
+    </div>
+
+    <div class="button-group">
+        <button id="playBtn" class="play-btn">▶ Воспроизвести</button>
+        <button id="stopBtn" class="stop-btn" disabled>⏹ Остановить</button>
+        <button id="scanBtn">🔄 Сканировать</button>
+    </div>
+
+    <canvas id="oscilloscope" width="700" height="150"></canvas>
+    <div class="status" id="status">Готов</div>
+    <div class="info">Клик на частоте / громкости — изменение, Пробел — пуск/стоп</div>
+</div>
+
+<script>
+    let audioCtx = null;
+    let oscillator = null;
+    let gainNode = null;
+    let running = false;
+    let animId = null;
+    let frequency = 440;
+    let volume = 0.5;
+    let scanning = false;
+
+    const canvas = document.getElementById('oscilloscope');
+    const ctx = canvas.getContext('2d');
+    canvas.width = canvas.clientWidth || 700;
+    canvas.height = 150;
+
+    const freqSlider = document.getElementById('freqSlider');
+    const volSlider = document.getElementById('volSlider');
+    const freqValue = document.getElementById('freqValue');
+    const volValue = document.getElementById('volValue');
+    const playBtn = document.getElementById('playBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const scanBtn = document.getElementById('scanBtn');
+    const statusEl = document.getElementById('status');
+
+    function updateValues() {
+        frequency = parseInt(freqSlider.value);
+        volume = parseInt(volSlider.value) / 100;
+        freqValue.textContent = frequency;
+        volValue.textContent = Math.round(volume * 100) + '%';
+        if (running && oscillator) {
+            oscillator.frequency.setValueAtTime(frequency, audioCtx.currentTime);
+        }
+        drawOscilloscope();
+    }
+
+    function drawOscilloscope() {
+        const w = canvas.width;
+        const h = canvas.height;
+        const centerY = h / 2;
+        ctx.clearRect(0, 0, w, h);
+        if (!running) {
+            ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, centerY);
+            ctx.lineTo(w, centerY);
+            ctx.stroke();
+            return;
+        }
+        ctx.strokeStyle = '#00BCD4';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        const samples = 200;
+        for (let i = 0; i < w; i++) {
+            const t = i / w * samples / frequency;
+            const val = Math.sin(2 * Math.PI * frequency * t / samples) * volume * centerY * 0.9;
+            const x = i;
+            const y = centerY - val;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        // Центральная линия
+        ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, centerY);
+        ctx.lineTo(w, centerY);
+        ctx.stroke();
+    }
+
+    function startAudio() {
+        if (running) return;
+        try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            oscillator = audioCtx.createOscillator();
+            gainNode = audioCtx.createGain();
+            oscillator.type = 'sine';
+            oscillator.frequency.value = frequency;
+            gainNode.gain.value = volume;
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.start();
+            running = true;
+            playBtn.disabled = true;
+            stopBtn.disabled = false;
+            statusEl.textContent = '▶ Воспроизведение...';
+            statusEl.style.color = '#4CAF50';
+            drawOscilloscope();
+            // Запуск анимации осциллограммы
+            function animate() {
+                if (!running) return;
+                drawOscilloscope();
+                animId = requestAnimationFrame(animate);
+            }
+            animate();
+        } catch (err) {
+            alert('Ошибка: ' + err.message);
+        }
+    }
+
+    function stopAudio() {
+        if (!running) return;
+        running = false;
+        if (oscillator) {
+            oscillator.stop();
+            oscillator.disconnect();
+            oscillator = null;
+        }
+        if (gainNode) {
+            gainNode.disconnect();
+            gainNode = null;
+        }
+        if (audioCtx && audioCtx.state !== 'closed') {
+            audioCtx.close();
+            audioCtx = null;
+        }
+        if (animId) {
+            cancelAnimationFrame(animId);
+            animId = null;
+        }
+        playBtn.disabled = false;
+        stopBtn.disabled = true;
+        statusEl.textContent = '⏹ Остановлено';
+        statusEl.style.color = '#f44336';
+        drawOscilloscope();
+    }
+
+    async function scan() {
+        if (scanning) return;
+        if (running) stopAudio();
+        scanning = true;
+        scanBtn.disabled = true;
+        statusEl.textContent = '🔄 Сканирование...';
+        statusEl.style.color = '#FF9800';
+        const freqs = [];
+        for (let f = 20; f <= 20000; f += 50) freqs.push(f);
+        for (const f of freqs) {
+            if (!scanning) break;
+            freqSlider.value = f;
+            frequency = f;
+            freqValue.textContent = f;
+            startAudio();
+            await new Promise(r => setTimeout(r, 300));
+            stopAudio();
+            await new Promise(r => setTimeout(r, 100));
+        }
+        scanning = false;
+        scanBtn.disabled = false;
+        statusEl.textContent = '✅ Сканирование завершено';
+        statusEl.style.color = '#4CAF50';
+    }
+
+    // Обработчики событий
+    freqSlider.addEventListener('input', updateValues);
+    volSlider.addEventListener('input', updateValues);
+
+    playBtn.addEventListener('click', startAudio);
+    stopBtn.addEventListener('click', stopAudio);
+    scanBtn.addEventListener('click', scan);
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === ' ' || e.key === 'Space') {
+            e.preventDefault();
+            if (running) stopAudio();
+            else startAudio();
+        }
+    });
+
+    // Загрузка страницы
+    updateValues();
+    drawOscilloscope();
+    statusEl.textContent = 'Готов';
+    statusEl.style.color = '#aaa';
+
+    // Автоподстройка размера canvas
+    window.addEventListener('resize', () => {
+        canvas.width = canvas.clientWidth || 700;
+        canvas.height = 150;
+        drawOscilloscope();
+    });
+</script>
+</body>
+</html>
